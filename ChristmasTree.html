@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Merry Christmas</title>
+<style>
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+  }
+  canvas {
+    display: block;
+    background: #000;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+(function() {
+  'use strict';
+
+  // ============ 参数 ============
+  const BASE_W = 1200, BASE_H = 760;
+  const BG = [2, 6, 9];
+
+  const TURNS = 5.4;
+  const STRANDS = 3;
+  const STRAND_DOT = 640;
+  const TIERS = 7;
+  const FUZZ_DOTS = 4000;
+  const GROUND_DOTS = 2200;
+  const RING_COUNT = 16;
+  const STARS = 210;
+
+  const AUTO_SPIN = 1;
+
+  const T_VORTEX = 0.45;
+  const VORTEX_DUR = 1.75;
+  const T_METEOR = 2.3;
+  const T_IMPACT = 3.5;
+
+  const WHITE = [
+    [255, 255, 255],
+    [238, 252, 255],
+    [206, 244, 252],
+    [176, 232, 247],
+    [146, 212, 240]
+  ];
+  const TEAL = [
+    [188, 255, 246],
+    [140, 246, 236],
+    [96, 226, 236],
+    [60, 196, 192],
+    [36, 152, 156]
+  ];
+
+  let WIDTH = BASE_W, HEIGHT = BASE_H;
+  let S = 1.0;
+  let CX = BASE_W / 2.0, CY = BASE_H / 2.0;
+  const TR_H = 420.0, TR_R = 172.0;
+  let K = 1.0;
+
+  function layout(w, h) {
+    WIDTH = w;
+    HEIGHT = h;
+    S = Math.min(w / BASE_W, h / BASE_H);
+    CX = w / 2.0;
+    CY = h * 0.5;
+    K = (h * 0.60) / TR_H;
+  }
+
+  // ============ 工具 ============
+  function weightedChoice(colors, weights) {
+    let total = 0;
+    for (let i = 0; i < weights.length; i++) total += weights[i];
+    let r = Math.random() * total;
+    for (let i = 0; i < colors.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return colors[i];
+    }
+    return colors[colors.length - 1];
+  }
+
+  const WHITE012 = WHITE.slice(0, 3);
+  const WHITE123 = WHITE.slice(1, 4);
+  const TEAL04 = TEAL.slice(0, 4);
+  const W1 = [0.42, 0.34, 0.24];
+  const W2 = [0.4, 0.36, 0.24];
+  const W3 = [0.4, 0.38, 0.22];
+  const W4 = [0.3, 0.3, 0.2, 0.12, 0.08];
+  const W5 = [0.32, 0.3, 0.24, 0.14];
+
+  // ============ 造点 ============
+  function buildPoints() {
+    const pts = [];
+    function add(x, y, z, size, color, app, dur) {
+      const r = Math.hypot(x, z);
+      const ang = Math.atan2(z, x);
+      pts.push({ x, y, z, size, color, app, dur, r, ang });
+    }
+
+    // 螺旋枝条
+    for (let sd = 0; sd < STRANDS; sd++) {
+      const ao = sd * 2 * Math.PI / STRANDS;
+      for (let i = 0; i < STRAND_DOT; i++) {
+        const f = i / (STRAND_DOT - 1);
+        const base_r = TR_R * Math.pow(1.0 - f, 1.05);
+        const scallop = 1.0 + 0.14 * Math.sin(f * TURNS * TIERS * 0.9);
+        const r = base_r * scallop;
+        const th = f * TURNS * 2 * Math.PI + ao;
+        const app = T_VORTEX + Math.random() * 0.55;
+        const dur = VORTEX_DUR * (0.85 + Math.random() * 0.3);
+        add(Math.cos(th) * r, f * TR_H, Math.sin(th) * r,
+            2.1, weightedChoice(WHITE012, W1), app, dur);
+        add(Math.cos(th) * r * 0.9, f * TR_H, Math.sin(th) * r * 0.9,
+            1.7, weightedChoice(WHITE123, W2), app, dur);
+      }
+    }
+
+    // 绒毛
+    for (let i = 0; i < FUZZ_DOTS; i++) {
+      const f = Math.pow(Math.random(), 0.8);
+      const base_r = TR_R * Math.pow(1.0 - f, 1.05);
+      const r = base_r * (0.55 + Math.random() * 0.47);
+      const th = Math.random() * 2 * Math.PI;
+      add(Math.cos(th) * r, f * TR_H, Math.sin(th) * r,
+          Math.random() < 0.5 ? 1.2 : 1.6,
+          weightedChoice(WHITE123, W3),
+          T_VORTEX + Math.random() * 0.7,
+          VORTEX_DUR * (0.85 + Math.random() * 0.35));
+    }
+
+    // 地面
+    for (let i = 0; i < GROUND_DOTS; i++) {
+      const ang = Math.random() * 2 * Math.PI;
+      const rad = Math.pow(Math.random(), 0.45) * TR_R * 3.6;
+      add(Math.cos(ang) * rad, -2, Math.sin(ang) * rad,
+          Math.random() < 0.5 ? 1.2 : 1.6,
+          weightedChoice(TEAL, W4),
+          0.15 + (rad / (TR_R * 3.6)) * 0.65, 1.0);
+    }
+
+    // 地面圆环
+    for (let ring = 0; ring < RING_COUNT; ring++) {
+      const rad = TR_R * (0.55 + ring * 0.21);
+      const n = Math.floor(110 + ring * 34);
+      const app = 0.18 + (rad / (TR_R * 3.6)) * 0.7;
+      for (let i = 0; i < n; i++) {
+        const ang = i / n * 2 * Math.PI + ring * 0.42;
+        const jit = (Math.random() - 0.5) * 3;
+        add(Math.cos(ang) * (rad + jit), -2, Math.sin(ang) * (rad + jit),
+            Math.random() < 0.5 ? 1.2 : 1.6,
+            weightedChoice(TEAL04, W5),
+            app + (Math.random() - 0.5) * 0.12, 1.15);
+      }
+    }
+
+    return pts;
+  }
+
+  // ============ 星形 ============
+  function buildStarShape() {
+    const outer = 1.0, inner = 0.42;
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + i * Math.PI / 5;
+      const r = i % 2 === 0 ? outer : inner;
+      pts.push([Math.cos(ang) * r, -Math.sin(ang) * r]);
+    }
+
+    const dense = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      for (let k = 0; k < 9; k++) {
+        const t = k / 9.0;
+        dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+
+    const filled = [];
+    while (filled.length < 260) {
+      const rx = Math.random() * 1.9 - 0.95;
+      const ry = Math.random() * 1.9 - 0.95;
+      let hits = 0;
+      for (let j = 0; j < pts.length; j++) {
+        const a = pts[j], b = pts[(j + 1) % pts.length];
+        if ((a[1] > ry) !== (b[1] > ry)) {
+          if (rx < a[0] + (ry - a[1]) / (b[1] - a[1] + 1e-9) * (b[0] - a[0])) {
+            hits++;
+          }
+        }
+      }
+      if (hits % 2 === 1) filled.push([rx, ry]);
+    }
+    return dense.concat(filled);
+  }
+
+  // ============ 辉光贴图 ============
+  function makeGlow(size) {
+    size = size || 220;
+    const surf = document.createElement('canvas');
+    surf.width = size; surf.height = size;
+    const gctx = surf.getContext('2d');
+    gctx.fillStyle = 'rgb(0,0,0)';
+    gctx.fillRect(0, 0, size, size);
+    const c = size / 2;
+    for (let i = 48; i > 0; i--) {
+      const rad = c * i / 48.0;
+      const k = Math.pow((48 - i) / 48.0, 2.2);
+      const r = Math.floor(168 * k * 0.62);
+      const g = Math.floor(244 * k * 0.62);
+      const b = Math.floor(255 * k * 0.62);
+      gctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      gctx.beginPath();
+      gctx.arc(c, c, rad, 0, 2 * Math.PI);
+      gctx.fill();
+    }
+    return surf;
+  }
+
+  // ============ 星空 ============
+  function makeSky(w, h) {
+    const surf = document.createElement('canvas');
+    surf.width = w; surf.height = h;
+    const sctx = surf.getContext('2d');
+    for (let i = 0; i < STARS; i++) {
+      const x = Math.random() * w;
+      const y = Math.random() * h * 0.92;
+      let r, a;
+      if (Math.random() < 0.14) {
+        r = Math.random() < 0.5 ? 2 : 3;
+        a = 180 + Math.floor(Math.random() * 76);
+      } else {
+        const opt = [1, 1, 2];
+        r = opt[Math.floor(Math.random() * 3)];
+        a = 60 + Math.floor(Math.random() * 131);
+      }
+      sctx.fillStyle = 'rgba(255,255,255,' + (a / 255).toFixed(3) + ')';
+      sctx.fillRect(Math.floor(x), Math.floor(y), r, r);
+    }
+    return surf;
+  }
+
+  // ============ 主流程 ============
+  function main() {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    let sky, layer, lctx, small, smctx;
+    let pts, star, glow;
+
+    const BUCKETS = 56;
+    const buckets = [];
+    for (let i = 0; i < BUCKETS; i++) buckets.push([]);
+
+    function setupSurfaces() {
+      sky = makeSky(WIDTH, HEIGHT);
+      layer = document.createElement('canvas');
+      layer.width = WIDTH;
+      layer.height = HEIGHT;
+      lctx = layer.getContext('2d');
+      small = document.createElement('canvas');
+      small.width = Math.max(1, Math.floor(WIDTH / 6));
+      small.height = Math.max(1, Math.floor(HEIGHT / 6));
+      smctx = small.getContext('2d');
+    }
+
+    // ---- 自适应：尺寸完全跟随窗口 ----
+    function applySize() {
+      const w = Math.max(320, window.innerWidth);
+      const h = Math.max(240, window.innerHeight);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        layout(w, h);
+        setupSurfaces();
+      }
+    }
+
+    (function initSize() {
+      const w = Math.max(320, window.innerWidth);
+      const h = Math.max(240, window.innerHeight);
+      canvas.width = w;
+      canvas.height = h;
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      layout(w, h);
+    })();
+
+    pts = buildPoints();
+    star = buildStarShape();
+    glow = makeGlow();
+    setupSurfaces();
+
+    // 状态
+    let yaw = 0.0, pitch = -0.32, zoom = 1.0;
+    let t = 0.0;
+    let dragging = false;
+    let lastTime = performance.now();
+
+    // 相机参数
+    const cam = { cy: 1, sy: 0, cp: 1, sp: 0, d: 0, ty: 0, kz: 1 };
+
+    function proj(x, y, z) {
+      const x1 = x * cam.cy + z * cam.sy;
+      const z1 = -x * cam.sy + z * cam.cy;
+      const y2 = y * cam.cp - z1 * cam.sp;
+      const z2 = y * cam.sp + z1 * cam.cp;
+      const zc = cam.d + z2;
+      if (zc < 40) return null;
+      const s_ = cam.d / zc;
+      let dep = 0.5 - z2 / (2.7 * TR_R);
+      dep = dep < 0 ? 0 : (dep > 1 ? 1 : dep);
+      return [CX + x1 * cam.kz * s_, CY - (y2 - cam.ty) * cam.kz * s_, s_, dep];
+    }
+
+    // ============ 关键修复：树顶投影 ============
+    // 与 proj() 保持完全一致的透视公式（树顶 x=0, z=0，所以 x1=0, z1=0）
+    // y2 = tip_y * cp, z2 = tip_y * sp, s_ = d / (d + z2)
+    // 屏幕坐标 = CY - (y2 - ty) * kz * s_
+    const TIP_Y_WORLD = TR_H + 24;
+    function projTreeTip() {
+      const y2 = TIP_Y_WORLD * cam.cp;
+      const z2 = TIP_Y_WORLD * cam.sp;
+      const zc = cam.d + z2;
+      const s_ = cam.d / zc;
+      return {
+        sx: CX,
+        sy: CY - (y2 - cam.ty) * cam.kz * s_
+      };
+    }
+
+    // 键盘状态
+    const keyState = Object.create(null);
+
+    window.addEventListener('keydown', function(e) {
+      keyState[e.key] = true;
+      if (e.key === 'F11') {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === 'r' || e.key === 'R') {
+        t = 0.0;
+        yaw = 0.0; pitch = -0.32; zoom = 1.0;
+      }
+    });
+    window.addEventListener('keyup', function(e) {
+      keyState[e.key] = false;
+    });
+
+    canvas.addEventListener('mousedown', function(e) {
+      if (e.button === 0) dragging = true;
+    });
+    window.addEventListener('mouseup', function(e) {
+      if (e.button === 0) dragging = false;
+    });
+    window.addEventListener('mousemove', function(e) {
+      if (dragging) {
+        yaw += e.movementX * 0.009;
+        pitch = Math.max(-0.8, Math.min(0.8, pitch + e.movementY * 0.008));
+      }
+    });
+    canvas.addEventListener('wheel', function(e) {
+      e.preventDefault();
+      if (e.deltaY < 0) zoom = Math.min(1.9, zoom + 0.08);
+      else zoom = Math.max(0.6, zoom - 0.08);
+    }, { passive: false });
+
+    window.addEventListener('resize', applySize);
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+        if (p && p.then) p.then(function() { setTimeout(applySize, 100); }).catch(function() {});
+        else setTimeout(applySize, 200);
+      } else {
+        const p = document.exitFullscreen && document.exitFullscreen();
+        if (p && p.then) p.then(function() { setTimeout(applySize, 100); }).catch(function() {});
+        else setTimeout(applySize, 200);
+      }
+    }
+    document.addEventListener('fullscreenchange', function() {
+      setTimeout(applySize, 100);
+    });
+
+    // ============ 渲染循环 ============
+    function animate(now) {
+      const dt = Math.min((now - lastTime) / 1000.0, 0.05);
+      lastTime = now;
+      t += dt;
+
+      yaw += dt * AUTO_SPIN * Math.min(1.0, t / 2.0);
+      if (t < 3.0) pitch = -0.32 + 0.20 * (t / 3.0);
+
+      // 键盘控制
+      if (keyState['ArrowLeft']) yaw -= dt * 2.2;
+      if (keyState['ArrowRight']) yaw += dt * 2.2;
+      if (keyState['ArrowUp']) pitch = Math.max(-0.8, pitch - dt * 1.4);
+      if (keyState['ArrowDown']) pitch = Math.min(0.8, pitch + dt * 1.4);
+      if (keyState['+'] || keyState['=']) zoom = Math.min(1.9, zoom + dt * 0.9);
+      if (keyState['-']) zoom = Math.max(0.6, zoom - dt * 0.9);
+
+      // ---- 背景 ----
+      ctx.fillStyle = 'rgb(' + BG[0] + ',' + BG[1] + ',' + BG[2] + ')';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      // ---- 星空 ----
+      ctx.save();
+      ctx.globalAlpha = Math.min(1.0, t / 0.9);
+      ctx.drawImage(sky, 0, 0);
+      ctx.restore();
+
+      // ---- 相机 ----
+      cam.cy = Math.cos(yaw);
+      cam.sy = Math.sin(yaw);
+      cam.cp = Math.cos(pitch);
+      cam.sp = Math.sin(pitch);
+      cam.d = 2.6 * TR_H;
+      cam.ty = TR_H * 0.42;
+      cam.kz = K * zoom;
+
+      // 清空分桶
+      for (let i = 0; i < BUCKETS; i++) buckets[i].length = 0;
+
+      // ---- 投影所有点 ----
+      const ptsLen = pts.length;
+      for (let i = 0; i < ptsLen; i++) {
+        const p = pts[i];
+        if (t < p.app) continue;
+        const u = (t - p.app) / p.dur;
+
+        let qx, qy, qz, fresh;
+        if (u >= 1.0) {
+          qx = p.x; qy = p.y; qz = p.z;
+          fresh = 1.0 - Math.min(1.0, (t - p.app - p.dur) / 0.35);
+        } else {
+          const e = 1.0 - Math.pow(1.0 - u, 2.4);
+          const r_t = 20.0 + (p.r - 20.0) * e;
+          qy = -4.0 + (p.y + 4.0) * e;
+          const th_t = p.ang - (1.0 - e) * 2.0;
+          qx = Math.cos(th_t) * r_t;
+          qz = Math.sin(th_t) * r_t;
+          fresh = 1.0;
+        }
+
+        const pr = proj(qx, qy, qz);
+        if (!pr) continue;
+        const px = pr[0], py = pr[1], s_ = pr[2], dep = pr[3];
+
+        // 冲击波脉冲
+        let pulse = 0.0;
+        if (T_IMPACT < t && t < T_IMPACT + 1.5) {
+          const kk = (t - T_IMPACT) * 620.0;
+          const dy = kk - (TR_H - p.y);
+          pulse = 1.3 * Math.exp(-(dy * dy) / (2 * 68.0 * 68.0));
+        }
+
+        const bright = (0.42 + 0.85 * dep) * (1.0 + pulse);
+        const fr = fresh * 255 * 0.6;
+        const r = Math.min(255, Math.floor((p.color[0] + fr) * bright));
+        const g = Math.min(255, Math.floor((p.color[1] + fr) * bright));
+        const b = Math.min(255, Math.floor((p.color[2] + fr) * bright));
+
+        const dsize = Math.max(1, Math.round(p.size * (0.6 + 0.8 * dep) * s_));
+        let bi = Math.floor((1.0 - dep) * (BUCKETS - 1));
+        bi = bi < 0 ? 0 : (bi >= BUCKETS ? BUCKETS - 1 : bi);
+        buckets[bi].push(Math.floor(px), Math.floor(py), dsize, r, g, b);
+      }
+
+      // ---- 画点 ----
+      lctx.clearRect(0, 0, WIDTH, HEIGHT);
+      for (let bi = 0; bi < BUCKETS; bi++) {
+        const bkt = buckets[bi];
+        for (let j = 0; j < bkt.length; j += 6) {
+          lctx.fillStyle = 'rgb(' + bkt[j + 3] + ',' + bkt[j + 4] + ',' + bkt[j + 5] + ')';
+          lctx.fillRect(bkt[j], bkt[j + 1], bkt[j + 2], bkt[j + 2]);
+        }
+      }
+
+      // ---- 树顶位置（修复：含透视缩放 s_）----
+      const tipProj = projTreeTip();
+      const tip_sx = tipProj.sx;
+      const tip_sy = tipProj.sy;
+
+      // ---- 流星 ----
+      if (T_METEOR < t && t < T_IMPACT) {
+        const prog = (t - T_METEOR) / (T_IMPACT - T_METEOR);
+        const e = Math.pow(prog, 1.35);
+        const sx0 = CX - 0.58 * WIDTH;
+        const sy0 = tip_sy - 0.10 * HEIGHT;
+        for (let j = 0; j < 48; j++) {
+          const ep = Math.max(0.0, e - j * 0.011);
+          const mx = sx0 + (tip_sx - sx0) * ep;
+          const my = sy0 + (tip_sy - sy0) * ep;
+          const kk = 1.0 - j / 48.0;
+          const d = Math.max(1, Math.floor(4.2 * kk * (0.6 + 0.4 * prog)));
+          const r = Math.floor(196 * kk + 40 * kk);
+          const g = Math.floor(246 * kk);
+          const b = Math.floor(255 * kk);
+          lctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+          lctx.fillRect(Math.floor(mx), Math.floor(my), d, d);
+        }
+        const mx = sx0 + (tip_sx - sx0) * e;
+        const my = sy0 + (tip_sy - sy0) * e;
+        lctx.fillStyle = 'rgb(240,255,255)';
+        lctx.fillRect(Math.floor(mx) - 3, Math.floor(my) - 3, 6, 6);
+      }
+
+      // ---- 冲击波 ----
+      if (T_IMPACT < t && t < T_IMPACT + 1.25) {
+        const kk = (t - T_IMPACT) / 1.25;
+        const rr = 60.0 + kk * TR_R * 6.2;
+        const fade = Math.pow(1.0 - kk, 1.8);
+        const n = 200;
+        lctx.fillStyle = 'rgb(' + Math.floor(206 * fade) + ',' + Math.floor(176 * fade) + ',' + Math.floor(255 * fade) + ')';
+        for (let i = 0; i < n; i++) {
+          const a2 = i / n * 2 * Math.PI;
+          const pr = proj(Math.cos(a2) * rr, -2, Math.sin(a2) * rr);
+          if (!pr) continue;
+          const px = pr[0], py = pr[1], s_ = pr[2];
+          const d = Math.max(1, Math.floor((2.6 - 1.4 * kk) * s_));
+          lctx.fillRect(Math.floor(px), Math.floor(py), d, d);
+        }
+      }
+
+      // ---- 星形 ----
+      let tw;
+      if (t >= T_IMPACT) {
+        const prog = Math.min(1.0, (t - T_IMPACT) / 0.45);
+        const e = 1.0 - Math.pow(1.0 - prog, 3);
+        tw = 40.0 * (0.65 + 0.35 * e) * (1.0 + 0.05 * Math.sin(t * 1.8));
+        lctx.fillStyle = 'rgb(255,255,255)';
+        const starLen = star.length;
+        for (let i = 0; i < starLen; i++) {
+          lctx.fillRect(
+            Math.floor(tip_sx + star[i][0] * tw),
+            Math.floor(tip_sy - star[i][1] * tw),
+            2, 2);
+        }
+      } else {
+        tw = 40.0 * (0.65 + 0.35 * Math.min(1.0, Math.max(0.0,
+          (t - T_METEOR) / (T_IMPACT - T_METEOR))));
+      }
+
+      // ---- 图层 blit 到屏幕 ----
+      ctx.drawImage(layer, 0, 0);
+
+      // ---- 缩->放 辉光叠加 ----
+      smctx.clearRect(0, 0, small.width, small.height);
+      smctx.drawImage(layer, 0, 0, small.width, small.height);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(small, 0, 0, WIDTH, HEIGHT);
+      ctx.restore();
+
+      // ---- 闪白 ----
+      if (T_IMPACT <= t && t < T_IMPACT + 0.32) {
+        const kk = Math.max(0.0, 1.0 - (t - T_IMPACT) / 0.32);
+        ctx.save();
+        ctx.globalAlpha = (42 / 255) * Math.pow(kk, 2.6);
+        ctx.fillStyle = 'rgb(255,250,255)';
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        ctx.restore();
+      }
+
+      // ---- 辉光 ----
+      if (T_METEOR <= t && t < T_IMPACT) {
+        const prog = (t - T_METEOR) / (T_IMPACT - T_METEOR);
+        const e2 = Math.pow(prog, 1.35);
+        const sx0 = CX - 0.58 * WIDTH;
+        const sy0 = tip_sy - 0.10 * HEIGHT;
+        const gx = sx0 + (tip_sx - sx0) * e2;
+        const gy = sy0 + (tip_sy - sy0) * e2;
+        const gw = Math.max(14, Math.floor(150 * (0.4 + 0.6 * prog)));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(glow, Math.floor(gx - gw / 2), Math.floor(gy - gw / 2), gw, gw);
+        ctx.restore();
+      } else if (t >= T_IMPACT) {
+        const gw = Math.max(10, Math.floor(tw * 4.4));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(glow, Math.floor(tip_sx - gw / 2), Math.floor(tip_sy - gw / 2), gw, gw);
+        ctx.restore();
+      }
+
+      // ---- 标题 ----
+      if (t > T_IMPACT) {
+        const pad = Math.floor(26 * Math.max(S, 0.72));
+        const fontSize = Math.max(20, Math.floor(30 * Math.max(S, 0.8)));
+        const alpha = Math.min(1.0, (t - T_IMPACT + 0.3) / 0.9);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = fontSize + 'px sans-serif';
+        ctx.fillStyle = 'rgb(232,255,252)';
+        ctx.textBaseline = 'top';
+        ctx.fillText('Merry Christmas', pad, pad);
+        ctx.restore();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // 启动
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', main);
+  } else {
+    main();
+  }
+})();
+</script>
+</body>
+</html>
